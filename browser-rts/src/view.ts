@@ -298,7 +298,7 @@ export class Field {
     return mesh
   }
   private drawSquad(t: Squad, selected: boolean, dt: number) {
-    const n = Math.ceil(t.hp / 10),
+    const n = t.men.length,
       layout = t.arm === 'line' ? layouts[t.form] : slots(t.form, units[t.arm].size)
     let ps = this.poses.get(t.id)
     if (!ps) this.poses.set(t.id, (ps = []))

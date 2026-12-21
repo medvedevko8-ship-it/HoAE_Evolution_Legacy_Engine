@@ -56,6 +56,7 @@ test('charge, melee, retreat and restoration of saved formation', () => {
   advance(b, 19)
   assert(a.contact && a.hp < 360 && e.hp < 360)
   assert.equal(b.shots.length, 0)
+  assert(e.men[0].life < 10 && e.men.at(-1)!.life === 10)
   b.issue(1, { type: 'retreat', ids: [e.id] })
   advance(b, 30)
   assert(!a.contact)

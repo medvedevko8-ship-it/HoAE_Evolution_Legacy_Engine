@@ -153,7 +153,7 @@ export type Order =
   | { type: 'stop' | 'charge' | 'retreat'; ids: number[] }
 export type Command = { side: Side; order: Order }
 export type Building = Point & { side: Side; kind: Kind; hp: number; progress: number }
-export type Fighter = { ready: number; swing: number; opponent?: number }
+export type Fighter = { life: number; ready: number; swing: number; opponent?: number }
 export type Squad = Point & {
   side: Side
   id: number

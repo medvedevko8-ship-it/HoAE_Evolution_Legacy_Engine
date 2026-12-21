@@ -552,7 +552,7 @@ function ui(b: Battle, f: Field) {
   el('notice').classList.toggle('show', performance.now() < noticeUntil)
   const live = b.troops.filter((t) => selection.includes(t.id))
   selection = live.map((t) => t.id)
-  const count = live.reduce((s, t) => s + Math.ceil(t.hp / 10), 0)
+  const count = live.reduce((s, t) => s + t.men.length, 0)
   const training = Math.ceil(b.training[0] * STEP)
   const q = b.production[0]
   el('queue').textContent = q.length
@@ -748,7 +748,7 @@ function ui(b: Battle, f: Field) {
     tag.style.transform =
       'translate(-50%,-50%) translate(' + Math.round(p.x) + 'px,' + Math.round(p.z) + 'px)'
     const text = squad
-      ? (t.panic ? '! ' : t.arm === 'line' ? '⚑ ' : units[t.arm].name + ' ') + Math.ceil(t.hp / 10)
+      ? (t.panic ? '! ' : t.arm === 'line' ? '⚑ ' : units[t.arm].name + ' ') + t.men.length
       : t.progress < 1
         ? Math.floor(t.progress * 100) + '%'
         : names[t.kind] + ' · ' + t.hp

@@ -147,7 +147,7 @@ export class Battle {
       hp: units[arm].size * 10,
       path: [],
       arm,
-      men: Array.from({ length: units[arm].size }, () => ({ ready: 0, swing: 0 })),
+      men: Array.from({ length: units[arm].size }, () => ({ life: 10, ready: 0, swing: 0 })),
       morale: 100,
       stamina: 100,
       panic: false,

@@ -2,7 +2,7 @@ import type { Battle } from './sim'
 import { dist, hill, road, STEP, clamp } from './sim'
 import { units, flank, ranks, type Point, type Squad, type Building } from './rules'
 type Target = Squad | Building
-type Hit = { damage: number; shock: number }
+type Hit = { damage: number; shock: number; wounds: Map<number, number> }
 function march(b: Battle, t: Squad) {
   const p = t.path[0]
   if (!p) return
@@ -109,6 +109,7 @@ export function fight(b: Battle) {
       continue
     }
     const fatigue = t.stamina < 15 ? 0.7 : 1
+    const strikes: number[] = []
     let damage = 0,
       fired = 0
     for (const [i, soldier] of t.men.entries()) {
@@ -121,6 +122,7 @@ export function fight(b: Battle) {
         }
         if (tick < soldier.swing) continue
         soldier.swing = tick + 20 + (i % 5)
+        if (soldier.opponent !== undefined) strikes.push(soldier.opponent)
         damage += stats.melee
       } else {
         if (tick < soldier.ready || (t.manual && Math.floor(i / ranks(t)) !== t.rank)) continue
@@ -142,24 +144,41 @@ export function fight(b: Battle) {
       })
     const bonus = 'arm' in enemy ? flank(enemy, t) : t.arm === 'gun' ? 2 : 1
     const versusHorse = 'arm' in enemy && enemy.form === 'square' && t.arm === 'horse' ? 0.45 : 1
-    const hit = hits.get(enemy) ?? { damage: 0, shock: 0 }
+    const hit = hits.get(enemy) ?? { damage: 0, shock: 0, wounds: new Map<number, number>() }
     const amount =
       damage *
       fatigue *
       bonus *
       versusHorse *
       (melee || t.form === 'line' ? 1 : t.form === 'square' ? 0.85 : 0.65)
-    hit.damage += amount
+    if (strikes.length) {
+      for (const i of strikes) hit.wounds.set(i, (hit.wounds.get(i) ?? 0) + amount / strikes.length)
+    } else hit.damage += amount
     hit.shock += amount * bonus * 0.115
     hits.set(enemy, hit)
   }
   for (const [target, hit] of hits) {
-    target.hp = Math.max(0, target.hp - Math.ceil(hit.damage))
-    if (!('arm' in target)) continue
+    if (!('arm' in target)) {
+      target.hp = Math.max(0, target.hp - Math.ceil(hit.damage))
+      continue
+    }
     const t = target,
-      n = Math.ceil(t.hp / 10),
       before = t.men.length
-    t.men.length = n
+    // Melee hits go to the actual opponent. Volley losses fill gaps from the rear.
+    for (const [index, wound] of hit.wounds) {
+      const victim = t.men[index]
+      victim.life = Math.max(0, victim.life - Math.round(wound))
+    }
+    let remaining = Math.ceil(hit.damage)
+    for (let i = before - 1; i >= 0 && remaining > 0; i--) {
+      const man = t.men[i],
+        loss = Math.min(remaining, man.life)
+      man.life -= loss
+      remaining -= loss
+    }
+    t.men = t.men.filter((m) => m.life > 0)
+    const n = t.men.length
+    t.hp = t.men.reduce((sum, m) => sum + m.life, 0)
     t.lastHit = tick
     const threshold = units[t.arm].size * 0.7
     const loss = hit.shock + (before - n) * 1.25 + (before >= threshold && n < threshold ? 13 : 0)
