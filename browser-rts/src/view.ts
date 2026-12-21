@@ -1,3 +1,4 @@
+import {units,type Unit} from './rules'
 import * as T from 'three'
 import {
   Battle,
@@ -82,7 +83,8 @@ export class Field {
   yaw = 0.33
   map: number
   buildings: T.Mesh[] = []
-  units: T.InstancedMesh[] = []
+  units = new Map<string,T.InstancedMesh>()
+  flash=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xffcb65}),128)
   marks: T.InstancedMesh
   smoke: T.InstancedMesh
   ghost = new T.Mesh(new T.RingGeometry(5.5, 6, 40), new T.MeshBasicMaterial({ side: T.DoubleSide }))
@@ -143,24 +145,16 @@ export class Field {
       }
     }
     this.landscape()
-    for (let side = 0; side < 2; side++)
-      for (const pose of [-1, 0, 1, 2, 3]) {
-        const m = new T.InstancedMesh(soldier(side, pose === 3 ? 0 : pose, pose === 3), vertexMat(), 512)
-        m.frustumCulled = false
-        m.castShadow = true
-        m.count = 0
-        sc.add(m)
-        this.units.push(m)
-      }
+    this.flash.frustumCulled=false;sc.add(this.flash)
     this.marks = new T.InstancedMesh(
       new T.RingGeometry(0.39, 0.5, 16).rotateX(-Math.PI / 2),
       new T.MeshBasicMaterial({ color: 0x89faff }),
-      512,
+      1300,
     )
     this.smoke = new T.InstancedMesh(
       new T.IcosahedronGeometry(1, 1),
       new T.MeshBasicMaterial({ transparent: true, opacity: 0.36, color: 0xffefdb, depthWrite: false }),
-      200,
+      512,
     )
     this.marks.frustumCulled = this.smoke.frustumCulled = false
     this.goal.rotation.x = this.ghost.rotation.x = -Math.PI / 2
@@ -255,18 +249,28 @@ export class Field {
     p.addScaledVector(ray.ray.direction, offset)
     return { x: p.x, z: p.z }
   }
+  private batch(side:number,unit:Unit,pose:number){
+    const key=side+unit+pose
+    let mesh=this.units.get(key)
+    if(!mesh){
+      mesh=new T.InstancedMesh(soldier(side,pose===5?0:pose,pose===5,unit),vertexMat(),Math.max(32,units[unit].size*20))
+      mesh.count=0;mesh.castShadow=true;mesh.frustumCulled=false
+      this.scene.add(mesh);this.units.set(key,mesh)
+    }
+    return mesh
+  }
   private drawSquad(t: Squad, selected: boolean, dt: number) {
     const n = Math.ceil(t.hp / 10),
-      layout = layouts[t.form]
+      layout = t.arm==='line'?layouts[t.form]:slots(t.form,units[t.arm].size)
     let ps = this.poses.get(t.id)
     if (!ps) this.poses.set(t.id, (ps = []))
     const ca = Math.cos(t.angle),
       sa = Math.sin(t.angle)
     const narrow = Math.abs(t.x - river(t.z, this.map)) < 12 && road(t.z, this.map)
     for (let i = 0; i < n; i++) {
-      const slot = layout[i],
-        u = slot.x * (narrow ? 0.41 : 1),
-        v = slot.z
+      const slot = units[t.arm].size===1?{x:0,z:0}:t.arm==='gun'?{x:(i-1)*3,z:0}:layout[i],
+        u = slot.x * (narrow ? 0.41 : t.arm==="horse"?1.5:1),
+        v = slot.z+(t.contact?1.2+Math.sin(i*12+this.elapsed*4)*.36:0)
       const x = t.x + ca * u + sa * v,
         z = t.z - sa * u + ca * v
       const p = (ps[i] ??= new T.Vector3(x, 0, z))
@@ -275,18 +279,14 @@ export class Field {
       p.x += (x - p.x) * f
       p.z += (z - p.z) * f
       p.y = surface(p.x, p.z, this.map)
-      const pose =
-        this.span > 85 || (!this.quality && this.span > 45)
-          ? 4
-          : t.reload > 54
-            ? 3
-            : t.walking || d > 0.3
-              ? Math.sin(this.elapsed * 11 + i) > 0
-                ? 2
-                : 0
-              : 1
-      const mesh = this.units[5 * t.side + pose]
-      mesh.setMatrixAt(mesh.count++, matrix(p.x, p.y, p.z, t.angle))
+      const man=t.men[i],remain=man.ready-this.battle.tick
+      const walking=t.walking||d>.3
+      const pose = (this.span>85||(!this.quality&&this.span>45))?5:
+       t.contact?(man.swing-this.battle.tick>12?4:0):walking?Math.round(Math.sin(this.elapsed*11+i)):
+       remain>units[t.arm].delay-6?2:remain>0?3:0
+      const mesh=this.batch(t.side,t.arm,pose)
+      const bounce=walking?.066*Math.abs(Math.sin(this.elapsed*11+i)):0
+      mesh.setMatrixAt(mesh.count++,matrix(p.x,p.y+bounce,p.z,t.angle))
       if (selected) this.marks.setMatrixAt(this.marks.count++, matrix(p.x, p.y + 0.13, p.z))
     }
   }
@@ -305,7 +305,12 @@ export class Field {
       model.visible = b.hp > 0
       model.scale.y = 0.1 + 0.9 * b.progress
     })
-    for (const m of this.units) m.count = 0
+    for(const m of this.units.values())m.count=0
+    this.flash.count=0
+    for(const w of this.battle.workers){
+      const mesh=this.batch(w.side,'worker',w.arrived?0:Math.round(Math.sin(this.elapsed*12)))
+      mesh.setMatrixAt(mesh.count++,matrix(w.x,ground(w.x,w.z,this.map),w.z,Math.atan2(w.goal.x-w.x,w.goal.z-w.z)))
+    }
     this.marks.count = this.smoke.count = 0
     this.goal.visible = false
     for (const t of this.battle.troops) {
@@ -324,16 +329,20 @@ export class Field {
     }
     for (const s of this.battle.shots) {
       const t = (this.battle.tick - s.tick) / 16
-      for (let i = 0; i < 7; i++) {
+      if(t<.25||s.gun){
+        const x=s.from.x+(s.to.x-s.from.x)*t,z=s.from.z+(s.to.z-s.from.z)*t
+        this.flash.setMatrixAt(this.flash.count++,matrix(x,ground(x,z,this.map)+1.55+(s.gun?Math.sin(t*Math.PI)*5:0),z,0,s.gun?.68:.43))
+      }
+      for(let i=0;i<Math.min(7,s.fired);i++){
         const x = s.from.x + Math.sin(i * 4) * 4 + t * 2,
           z = s.from.z + Math.cos(i * 4) * 4
         this.smoke.setMatrixAt(
           this.smoke.count++,
-          matrix(x, ground(x, z, this.map) + 1 + t * 4, z, i, 0.4 + Math.sin(t * 3.14)),
+          matrix(x, ground(x, z, this.map) + 1 + t * 4, z, i, (s.gun?1.5:.4)+Math.sin(t*3.14)),
         )
       }
     }
-    for (const m of [...this.units, this.marks, this.smoke]) m.instanceMatrix.needsUpdate = true
+    for (const m of [...this.units.values(), this.marks, this.smoke,this.flash]) m.instanceMatrix.needsUpdate = true
     this.renderer.render(this.scene, this.camera)
   }
   dispose() {
