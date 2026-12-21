@@ -1,4 +1,4 @@
-import {units,type Unit} from './rules'
+import { units, type Unit } from './rules'
 import * as T from 'three'
 import {
   Battle,
@@ -52,6 +52,14 @@ function earth(map: number) {
       im.data[4 * (y * s + i) + 3] = 255
     }
   c.putImageData(im, 0, 0)
+  for (const z of bridges(map))
+    for (const d of [-1, 1]) {
+      c.strokeStyle = '#66412144'
+      c.lineWidth = 2.8
+      c.beginPath()
+      for (let i = 0; i < s; i += 4) c.lineTo(i, (z + 96 + 1.2 * d) * 8 + Math.sin(i * 0.022) * 1.75)
+      c.stroke()
+    }
   for (let i = 0; i < 32000; i++) {
     c.fillStyle = rand() < 0.5 ? '#ffde8730' : '#3e432524'
     c.beginPath()
@@ -77,14 +85,18 @@ const layouts = { line: slots('line'), column: slots('column'), square: slots('s
 export class Field {
   scene = new T.Scene()
   camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 600)
-  renderer = new T.WebGLRenderer({ antialias: true })
+  renderer: T.WebGLRenderer
   center = { x: -59, z: 1 }
   span = 59
   yaw = 0.33
   map: number
   buildings: T.Mesh[] = []
-  units = new Map<string,T.InstancedMesh>()
-  flash=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xffcb65}),128)
+  units = new Map<string, T.InstancedMesh>()
+  flash = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1, 0),
+    new T.MeshBasicMaterial({ color: 0xffcb65 }),
+    128,
+  )
   marks: T.InstancedMesh
   smoke: T.InstancedMesh
   ghost = new T.Mesh(new T.RingGeometry(5.5, 6, 40), new T.MeshBasicMaterial({ side: T.DoubleSide }))
@@ -96,11 +108,13 @@ export class Field {
   poses = new Map<number, T.Vector3[]>()
   terrain: T.Mesh
   water: T.Mesh
+  workerId = -1
   elapsed = 0
   constructor(
     public battle: Battle,
     public quality: number,
   ) {
+    this.renderer = new T.WebGLRenderer({ antialias: quality > 0 })
     this.map = battle.config.map
     const r = this.renderer,
       sc = this.scene
@@ -114,12 +128,17 @@ export class Field {
     Object.assign(ls.camera, { left: -67, right: 67, bottom: -67, top: 67, near: 1, far: 240 })
     ls.normalBias = 0.055
     ls.bias = -0.0002
-    const g = new T.PlaneGeometry(240, 192, 240, 192)
+    const g = new T.PlaneGeometry(240, 192, quality ? 240 : 120, quality ? 192 : 96)
     g.rotateX(-Math.PI / 2)
     const pos = g.attributes.position
     for (let i = 0; i < pos.count; i++) pos.setY(i, ground(pos.getX(i), pos.getZ(i), this.map))
     g.computeVertexNormals()
-    this.terrain = new T.Mesh(g, new T.MeshStandardMaterial({ map: earth(this.map) }))
+    this.terrain = new T.Mesh(
+      g,
+      quality
+        ? new T.MeshStandardMaterial({ map: earth(this.map) })
+        : new T.MeshLambertMaterial({ map: earth(this.map) }),
+    )
     this.terrain.receiveShadow = true
     sc.add(this.terrain)
     const wg = new T.PlaneGeometry(240, 192)
@@ -145,7 +164,8 @@ export class Field {
       }
     }
     this.landscape()
-    this.flash.frustumCulled=false;sc.add(this.flash)
+    this.flash.frustumCulled = false
+    sc.add(this.flash)
     this.marks = new T.InstancedMesh(
       new T.RingGeometry(0.39, 0.5, 16).rotateX(-Math.PI / 2),
       new T.MeshBasicMaterial({ color: 0x89faff }),
@@ -181,6 +201,17 @@ export class Field {
         ps.push(matrix(x, ground(x, z, this.map) - 0.12, z, rand() * 6, 0.47 + rand() * 0.86).clone())
       }
       scatter(tree(i), vertexMat(), ps)
+      if (this.quality > 0) {
+        const shrubs = ps
+          .filter((_, k) => k % 3 === 0)
+          .map((m) =>
+            m
+              .clone()
+              .multiply(new T.Matrix4().makeTranslation(2, 0.61, 1))
+              .scale(new T.Vector3(1, 0.68, 1)),
+          )
+        scatter(new T.IcosahedronGeometry(1.13), mat(i % 2 ? 0x637b34 : 0x465f29), shrubs)
+      }
     }
     const rocks = [],
       grass = [],
@@ -249,28 +280,39 @@ export class Field {
     p.addScaledVector(ray.ray.direction, offset)
     return { x: p.x, z: p.z }
   }
-  private batch(side:number,unit:Unit,pose:number){
-    const key=side+unit+pose
-    let mesh=this.units.get(key)
-    if(!mesh){
-      mesh=new T.InstancedMesh(soldier(side,pose===5?0:pose,pose===5,unit),vertexMat(),Math.max(32,units[unit].size*20))
-      mesh.count=0;mesh.castShadow=true;mesh.frustumCulled=false
-      this.scene.add(mesh);this.units.set(key,mesh)
+  private batch(side: number, unit: Unit, pose: number) {
+    const key = side + unit + pose
+    let mesh = this.units.get(key)
+    if (!mesh) {
+      mesh = new T.InstancedMesh(
+        soldier(side, pose === 5 ? 0 : pose, pose === 5, unit),
+        vertexMat(),
+        Math.max(32, units[unit].size * 20),
+      )
+      mesh.count = 0
+      mesh.castShadow = true
+      mesh.frustumCulled = false
+      this.scene.add(mesh)
+      this.units.set(key, mesh)
     }
     return mesh
   }
   private drawSquad(t: Squad, selected: boolean, dt: number) {
     const n = Math.ceil(t.hp / 10),
-      layout = t.arm==='line'?layouts[t.form]:slots(t.form,units[t.arm].size)
+      layout = t.arm === 'line' ? layouts[t.form] : slots(t.form, units[t.arm].size)
     let ps = this.poses.get(t.id)
     if (!ps) this.poses.set(t.id, (ps = []))
     const ca = Math.cos(t.angle),
       sa = Math.sin(t.angle)
     const narrow = Math.abs(t.x - river(t.z, this.map)) < 12 && road(t.z, this.map)
     for (let i = 0; i < n; i++) {
-      const slot = units[t.arm].size===1?{x:0,z:0}:t.arm==='gun'?{x:(i-1)*3,z:0}:layout[i],
-        u = slot.x * (narrow ? 0.41 : t.arm==="horse"?1.5:1),
-        v = slot.z+(t.contact?1.2+Math.sin(i*12+this.elapsed*4)*.36:0)
+      const slot =
+          units[t.arm].size === 1 ? { x: 0, z: 0 } : t.arm === 'gun' ? { x: (i - 1) * 3, z: 0 } : layout[i],
+        u = slot.x * (narrow ? 0.41 : t.arm === 'horse' ? 1.5 : 1),
+        v =
+          t.contact && t.men[i].opponent !== undefined
+            ? 1.65 - (i % 2) * 0.7 + Math.sin(i * 12 + this.elapsed * 4) * 0.36
+            : slot.z
       const x = t.x + ca * u + sa * v,
         z = t.z - sa * u + ca * v
       const p = (ps[i] ??= new T.Vector3(x, 0, z))
@@ -279,14 +321,26 @@ export class Field {
       p.x += (x - p.x) * f
       p.z += (z - p.z) * f
       p.y = surface(p.x, p.z, this.map)
-      const man=t.men[i],remain=man.ready-this.battle.tick
-      const walking=t.walking||d>.3
-      const pose = (this.span>85||(!this.quality&&this.span>45))?5:
-       t.contact?(man.swing-this.battle.tick>12?4:0):walking?Math.round(Math.sin(this.elapsed*11+i)):
-       remain>units[t.arm].delay-6?2:remain>0?3:0
-      const mesh=this.batch(t.side,t.arm,pose)
-      const bounce=walking?.066*Math.abs(Math.sin(this.elapsed*11+i)):0
-      mesh.setMatrixAt(mesh.count++,matrix(p.x,p.y+bounce,p.z,t.angle))
+      const man = t.men[i],
+        remain = man.ready - this.battle.tick
+      const walking = t.walking || d > 0.3
+      const pose =
+        this.span > 85 || (!this.quality && this.span > 45)
+          ? 5
+          : t.contact
+            ? man.swing - this.battle.tick > 12
+              ? 4
+              : 0
+            : walking
+              ? Math.round(Math.sin(this.elapsed * 11 + i))
+              : remain > units[t.arm].delay - 6
+                ? 2
+                : remain > 0
+                  ? 3
+                  : 0
+      const mesh = this.batch(t.side, t.arm, pose)
+      const bounce = walking ? 0.066 * Math.abs(Math.sin(this.elapsed * 11 + i)) : 0
+      mesh.setMatrixAt(mesh.count++, matrix(p.x, p.y + bounce, p.z, t.angle))
       if (selected) this.marks.setMatrixAt(this.marks.count++, matrix(p.x, p.y + 0.13, p.z))
     }
   }
@@ -305,13 +359,22 @@ export class Field {
       model.visible = b.hp > 0
       model.scale.y = 0.1 + 0.9 * b.progress
     })
-    for(const m of this.units.values())m.count=0
-    this.flash.count=0
-    for(const w of this.battle.workers){
-      const mesh=this.batch(w.side,'worker',w.arrived?0:Math.round(Math.sin(this.elapsed*12)))
-      mesh.setMatrixAt(mesh.count++,matrix(w.x,ground(w.x,w.z,this.map),w.z,Math.atan2(w.goal.x-w.x,w.goal.z-w.z)))
+    for (const m of this.units.values()) m.count = 0
+    this.flash.count = 0
+    this.marks.count = 0
+    for (const w of this.battle.workers) {
+      if (this.workerId === w.id)
+        this.marks.setMatrixAt(
+          this.marks.count++,
+          matrix(w.x, ground(w.x, w.z, this.map) + 0.12, w.z, 0, 2.1),
+        )
+      const mesh = this.batch(w.side, 'worker', w.arrived ? 0 : Math.round(Math.sin(this.elapsed * 12)))
+      mesh.setMatrixAt(
+        mesh.count++,
+        matrix(w.x, ground(w.x, w.z, this.map), w.z, Math.atan2(w.goal.x - w.x, w.goal.z - w.z)),
+      )
     }
-    this.marks.count = this.smoke.count = 0
+    this.smoke.count = 0
     this.goal.visible = false
     for (const t of this.battle.troops) {
       const selected = ids.includes(t.id)
@@ -329,20 +392,31 @@ export class Field {
     }
     for (const s of this.battle.shots) {
       const t = (this.battle.tick - s.tick) / 16
-      if(t<.25||s.gun){
-        const x=s.from.x+(s.to.x-s.from.x)*t,z=s.from.z+(s.to.z-s.from.z)*t
-        this.flash.setMatrixAt(this.flash.count++,matrix(x,ground(x,z,this.map)+1.55+(s.gun?Math.sin(t*Math.PI)*5:0),z,0,s.gun?.68:.43))
+      if (t < 0.25 || s.gun) {
+        const x = s.from.x + (s.to.x - s.from.x) * t,
+          z = s.from.z + (s.to.z - s.from.z) * t
+        this.flash.setMatrixAt(
+          this.flash.count++,
+          matrix(
+            x,
+            ground(x, z, this.map) + 1.55 + (s.gun ? Math.sin(t * Math.PI) * 5 : 0),
+            z,
+            0,
+            s.gun ? 0.68 : 0.43,
+          ),
+        )
       }
-      for(let i=0;i<Math.min(7,s.fired);i++){
+      for (let i = 0; i < Math.min(7, s.fired); i++) {
         const x = s.from.x + Math.sin(i * 4) * 4 + t * 2,
           z = s.from.z + Math.cos(i * 4) * 4
         this.smoke.setMatrixAt(
           this.smoke.count++,
-          matrix(x, ground(x, z, this.map) + 1 + t * 4, z, i, (s.gun?1.5:.4)+Math.sin(t*3.14)),
+          matrix(x, ground(x, z, this.map) + 1 + t * 4, z, i, (s.gun ? 1.5 : 0.4) + Math.sin(t * 3.14)),
         )
       }
     }
-    for (const m of [...this.units.values(), this.marks, this.smoke,this.flash]) m.instanceMatrix.needsUpdate = true
+    for (const m of [...this.units.values(), this.marks, this.smoke, this.flash])
+      m.instanceMatrix.needsUpdate = true
     this.renderer.render(this.scene, this.camera)
   }
   dispose() {

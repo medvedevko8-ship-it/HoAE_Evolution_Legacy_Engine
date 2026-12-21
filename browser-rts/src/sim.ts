@@ -1,10 +1,30 @@
-import {fight,fallBack} from './combat'
-import {addWorker,economy,economyOrder} from './economy'
-import {bot} from './bot'
-import {gain,units,type Arm,type Unit,type Worker,type Form,type Building,type Point,type Command,type Side,type Order,type Squad} from './rules'
+import { fight, fallBack } from './combat'
+import { addWorker, economy, economyOrder } from './economy'
+import { bot } from './bot'
+import {
+  gain,
+  units,
+  type Arm,
+  type Unit,
+  type Worker,
+  type Form,
+  type Building,
+  type Point,
+  type Command,
+  type Side,
+  type Order,
+  type Squad,
+} from './rules'
 export * from './rules'
-export type Settings={map:number,difficulty:number,rich:number,strategy?:'balanced'|'rush'|'guard',humanOpponent?:boolean}
-export const STEP=.05,SIZE=36
+export type Settings = {
+  map: number
+  difficulty: number
+  rich: number
+  strategy?: 'balanced' | 'rush' | 'guard'
+  humanOpponent?: boolean
+}
+export const STEP = 0.05,
+  SIZE = 36
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const river = (z: number, map: number) => (map ? 10 : 5) * Math.sin(z * 0.09)
@@ -38,7 +58,7 @@ export function slots(form: Form, n = SIZE) {
         v = k * 0.56
       out.push({ x: u * Math.cos(a) - v * Math.sin(a), z: u * Math.sin(a) + v * Math.cos(a) })
     } else {
-      const w = form === 'column' ? 4 : 12
+      const w = form === 'column' ? Math.min(4, n) : Math.ceil(n / 3)
       out.push({
         x: ((i % w) - (w - 1) / 2) * 1.1,
         z: ((Math.ceil(n / w) - 1) / 2 - Math.floor(i / w)) * 1.18,
@@ -95,9 +115,9 @@ export class Battle {
   troops: Squad[] = []
   stock: number[][] = []
   training = [0, 0]
-  workers:Worker[]=[]
-  production:Unit[][]=[[],[]]
-  shots: {gun:boolean,fired:number,from: Point; to: Point; tick: number }[] = []
+  workers: Worker[] = []
+  production: Unit[][] = [[], []]
+  shots: { gun: boolean; fired: number; from: Point; to: Point; tick: number }[] = []
   notice = ''
   serial = 0
   constructor(public config: Settings) {
@@ -111,12 +131,12 @@ export class Battle {
         ['barracks', 62, 16],
       ] as const)
         this.buildings.push({ x: x * s, z, side, kind, hp: kind === 'town' ? 800 : 250, progress: 1 })
-      for(let i=0;i<4;i++)addWorker(this,side)
+      for (let i = 0; i < 4; i++) addWorker(this, side)
       this.spawn(side, -8)
       this.spawn(side, 8)
     }
   }
-  spawn(side: Side, z: number,arm:Arm='line') {
+  spawn(side: Side, z: number, arm: Arm = 'line') {
     this.troops.push({
       side,
       x: side ? 47 : -47,
@@ -126,7 +146,17 @@ export class Battle {
       id: ++this.serial,
       hp: units[arm].size * 10,
       path: [],
-      arm,men:Array.from({length:units[arm].size},()=>({ready:0,swing:0})),morale:100,stamina:100,panic:false,retiring:false,charge:false,contact:false,regroup:0,manual:false,lastHit:0,
+      arm,
+      men: Array.from({ length: units[arm].size }, () => ({ ready: 0, swing: 0 })),
+      morale: 100,
+      stamina: 100,
+      panic: false,
+      retiring: false,
+      charge: false,
+      contact: false,
+      regroup: 0,
+      manual: false,
+      lastHit: 0,
       walking: false,
     })
   }
@@ -152,41 +182,57 @@ export class Battle {
     const rates = [0, 0, 0, 0, 0, 0]
     for (const b of this.buildings)
       if (b.side === side && b.hp > 0 && b.progress >= 1) gain[b.kind].forEach((v, i) => (rates[i] += v))
-    for(const w of this.workers)if(w.side===side&&w.arrived&&typeof w.job==='number')rates[w.job]+=2
+    for (const w of this.workers)
+      if (w.side === side && w.arrived && typeof w.job === 'number') rates[w.job] += 2
     return rates
   }
   issue(side: Side, order: Order) {
     this.queue.push({ side, order })
   }
-  path(from:Point,to:Point){return route(from,to,p=>this.free(p))}
+  path(from: Point, to: Point) {
+    return route(from, to, (p) => this.free(p))
+  }
   private apply({ side, order: o }: Command) {
-    if(o.type==='build'||o.type==='work'||o.type==='train')return economyOrder(this,side,o)
+    if (o.type === 'build' || o.type === 'work' || o.type === 'train') return economyOrder(this, side, o)
     const group = this.troops.filter((t) => t.side === side && o.ids.includes(t.id))
     let error = ''
     group.forEach((t, i) => {
-      if(t.panic){error='Отряд в панике';return}
-      if(o.type==='retreat'){fallBack(this,t);return}
-      if(o.type==='fire'){
-        t.manual=o.rank!=='auto'
-        t.rank=typeof o.rank==='number'?o.rank:undefined
+      if (t.panic) {
+        error = 'Отряд в панике'
         return
       }
-      if(o.type==='charge'){
-        const foe=this.troops.filter(u=>u.side!==side&&!u.panic).sort((a,b)=>dist(t,a)-dist(t,b))[0]
-        if(!foe){error='Нет противника';return}
-        t.retiring=false;t.charge=true;t.path=this.path(t,foe)
+      if (o.type === 'retreat') {
+        fallBack(this, t)
+        return
+      }
+      if (o.type === 'fire') {
+        t.manual = o.rank !== 'auto'
+        t.rank = typeof o.rank === 'number' ? o.rank : undefined
+        return
+      }
+      if (o.type === 'charge') {
+        const foe = this.troops
+          .filter((u) => u.side !== side && !u.panic)
+          .sort((a, b) => dist(t, a) - dist(t, b))[0]
+        if (!foe) {
+          error = 'Нет противника'
+          return
+        }
+        t.retiring = false
+        t.charge = true
+        t.path = this.path(t, foe)
         return
       }
       if (o.type === 'form') {
         t.form = o.form
         return
       }
-      t.charge=t.retiring=false
+      t.charge = t.retiring = false
       if (o.type === 'stop') {
         t.path = []
         return
       }
-      if(o.type!=='move')return
+      if (o.type !== 'move') return
       const start = o.append ? (t.path.at(-1) ?? t) : t
       let path: Point[] = []
       const enemyTown = this.buildings[side ? 0 : 4]
@@ -206,14 +252,14 @@ export class Battle {
   step() {
     if (this.winner !== -1) return
     this.tick++
-    if(!this.config.humanOpponent)bot(this)
+    if (!this.config.humanOpponent) bot(this)
     for (const c of this.queue) {
       const err = this.apply(c)
       if (!c.side && err) this.notice = err
     }
     this.queue = []
     economy(this)
-    this.shots=this.shots.filter(s=>this.tick-s.tick<16)
+    this.shots = this.shots.filter((s) => this.tick - s.tick < 16)
     fight(this)
     this.troops = this.troops.filter((t) => t.hp > 0)
     if (!this.buildings[0].hp) this.winner = 1

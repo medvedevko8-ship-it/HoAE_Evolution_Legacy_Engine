@@ -628,3 +628,141 @@ canvas {
     right: 28px;
   }
 }
+
+#side {
+  flex-direction: column;
+  align-items: end;
+  gap: 6px;
+}
+#side button:not(.round) {
+  width: 136px;
+  padding: 10px;
+}
+#side .round {
+  height: 36px;
+  width: 36px;
+}
+#drawer {
+  position: absolute;
+  right: 166px;
+  bottom: 15px;
+  width: 310px;
+  max-height: calc(100vh - 105px);
+  padding: 16px;
+  overflow: auto;
+  z-index: 5;
+}
+#drawer:empty,
+#queue:empty {
+  display: none;
+}
+#drawer h3 {
+  margin: 0 0 14px;
+  text-align: center;
+  color: #ffdfa9;
+  font:
+    21px 'PT Serif',
+    serif;
+}
+#drawer .close {
+  top: 12px;
+  right: 11px;
+}
+#drawer button:not(.close) {
+  font-size: 15px;
+  padding: 7px;
+  box-shadow: none;
+  border-color: #8e765390;
+}
+#drawer > button:not(.close) {
+  width: 100%;
+  margin: 2px 0;
+}
+#drawer > button[data-action^='hire'] {
+  flex-direction: column;
+  gap: 2px;
+}
+#drawer small {
+  display: block;
+  color: #dbbf8f;
+}
+#drawer p {
+  padding: 10px 0;
+  font-size: 14px;
+  color: #dacfb9;
+}
+.tasks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.turn,
+.fire,
+.formation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.fire {
+  margin-top: 7px;
+}
+#commands .fire button {
+  min-width: 0;
+  padding: 7px;
+  box-shadow: none;
+  flex-direction: row;
+  gap: 4px;
+  font-size: 13px;
+  flex: auto;
+  border-color: #88754e;
+}
+.fire span {
+  font-size: 11px;
+  color: #95d3ae;
+}
+#commands .formation button {
+  padding: 6px 9px;
+}
+#queue {
+  position: absolute;
+  top: 80px;
+  left: 15px;
+  max-width: 230px;
+  padding: 6px 12px;
+  color: #ffdf98;
+  background: #101822dd;
+  font-size: 14px;
+}
+#notice {
+  bottom: 165px;
+  z-index: 6;
+}
+@media (max-width: 900px) {
+  #drawer {
+    right: 12px;
+    bottom: 12px;
+    max-height: 94vh;
+  }
+  #side {
+    bottom: 145px;
+  }
+  .radar {
+    bottom: 145px;
+  }
+}
+@media (max-height: 560px) {
+  #side {
+    bottom: 10px;
+  }
+  #drawer {
+    max-height: 94vh;
+  }
+  #commands .fire button {
+    font-size: 11px;
+    padding: 4px;
+  }
+  .radar {
+    bottom: 10px;
+  }
+}

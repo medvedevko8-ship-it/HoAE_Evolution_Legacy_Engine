@@ -1,3 +1,6 @@
+import { units, ranks, type Unit } from './rules'
+import { ready } from './economy'
+import { Plus, Factory, Warehouse, Wind, Tent, Footprints, ChevronLeft, ChevronRight } from 'lucide'
 import '@fontsource/pt-serif/400.css'
 
 import '@fontsource/pt-sans/400.css'
@@ -73,7 +76,7 @@ const storage = {
     }
   },
 }
-const config = { map: 0, difficulty: 1, rich: 1 }
+const config = { strategy: 0, map: 0, difficulty: 1, rich: 1 }
 let quality = Number(storage.get('quality') ?? 1),
   sound = storage.get('sound') !== '0'
 let field: Field | undefined, game: Battle | undefined
@@ -109,7 +112,7 @@ function front() {
   app.innerHTML = `<div class="art"></div><div class="frame"><i></i><i></i><i></i><i></i></div>
  <section class="front">${crest}<h1>Сталь<small><em>и</em></small>Порох</h1>
  <nav>${button('setup', Swords, 'Новое сражение', 'primary')}${button('help', BookOpen, 'Управление')}${button('settings', Settings, 'Настройки')}</nav></section>
- <div class="edition">ВЕРСИЯ 0.1</div><div id="utilities"></div><div id="overlay"></div>`
+ <div class="edition">ВЕРСИЯ 0.2</div><div id="utilities"></div><div id="overlay"></div>`
   utilities()
   mode = 'menu'
 }
@@ -153,6 +156,7 @@ function dialog(which: string) {
           [0, 1, 2],
           config.difficulty,
         ) +
+        options('strategy', 'Стратегия ИИ', ['Баланс', 'Натиск', 'Оборона'], [0, 1, 2], config.strategy) +
         options('rich', 'Начальные ресурсы', ['Мало', 'Обычно', 'Много'], [0.5, 1, 2], config.rich) +
         '<p>Разрушьте ратушу противника и защитите свою. При наступлении отряды останавливаются и стреляют автоматически.</p>' +
         button('start', Swords, 'Начать сражение', 'primary'),
@@ -173,6 +177,9 @@ function dialog(which: string) {
         ['ПКМ', 'Идти к цели, по пути атаковать'],
         ['Shift + ПКМ', 'Добавить точку маршрута'],
         ['1 / 2 / 3', 'Линия, колонна, каре'],
+        ['Огонь', 'Ожидание → залп I, II или III шеренги. Авто возвращает свободный огонь.'],
+        ['Штыки', 'Сближение с ближайшим противником'],
+        ['Рабочие', 'Выберите крестьянина и задачу. ПКМ по зданию — стройка или ремонт.'],
         ['Пробел', 'Остановить отряд'],
         ['WASD / стрелки', 'Перемещать камеру'],
         ['Q / E / колесо', 'Повернуть / изменить масштаб'],
@@ -204,8 +211,21 @@ front()
 const resources = ['Дерево', 'Камень', 'Железо', 'Уголь', 'Золото', 'Продовольствие']
 const forms: Form[] = ['line', 'column', 'square']
 const formNames = ['Линия', 'Колонна', 'Каре']
-const buildKinds = ['farm', 'mill', 'mine', 'barracks'] as const
-const descriptions = ['+8 еды/с', '+7 дерева/с', 'Камень и руда', 'Набор пехоты']
+const buildKinds = ['farm', 'mill', 'mine', 'barracks', 'stable', 'foundry', 'windmill', 'store'] as const
+const descriptions = [
+  '+8 еды/с',
+  '+7 дерева/с',
+  'Камень и руда',
+  'Набор пехоты',
+  'Кавалерия',
+  'Артиллерия',
+  '+5 еды/с',
+  '+1 каждого ресурса/с',
+]
+let drawer = ''
+let worker = 0
+const menuUnits = Object.keys(units) as Unit[]
+const resourcesIcon = [TreePine, Mountain, Pickaxe, Boxes, Coins, Wheat]
 let selection: number[] = [],
   place: Exclude<Kind, 'town'> | undefined,
   buildingMenu = false
@@ -227,10 +247,12 @@ async function start() {
   modal('Подготовка поля боя', '<p>Разворачиваем войска…</p>', false)
   try {
     const { Field } = await import('./view')
-    const b = new Battle({ ...config })
+    const b = new Battle({ ...config, strategy: (['balanced', 'rush', 'guard'] as const)[config.strategy] })
     field = new Field(b, quality)
     game = b
     selection = [1]
+    drawer = ''
+    worker = 0
     buildingMenu = false
     place = undefined
     down = undefined
@@ -240,8 +262,8 @@ async function start() {
   <span id="time"></span>${button('pause', Pause, '', 'round', 'Пауза (Esc)')}</div>
   <div id="mission">Уничтожьте вражескую ратушу</div>
   <div class="radar panel"><canvas id="map" width="300" height="228"></canvas></div>
-  <div id="commands" class="panel"></div>
-  <div id="side">${button('base', LocateFixed, '', 'round', 'К ратуше')}${button('select', Users, '', 'round', 'Выбрать все отряды')}${button('build', Hammer, 'Строить', 'primary')}</div>
+  <div id="commands" class="panel"></div><div id="drawer" class="panel"></div><div id="queue"></div>
+  <div id="side">${button('base', LocateFixed, '', 'round', 'К ратуше')}${button('select', Users, '', 'round', 'Выбрать все отряды')}${button('workers', Footprints, 'Рабочие')}${button('recruit', ShieldPlus, 'Армия')}${button('build', Hammer, 'Строить', 'primary')}</div>
   <div id="notice"></div><div id="overlay"></div>`
     app.prepend(field.renderer.domElement)
     bindCanvas(field.renderer.domElement)
@@ -265,6 +287,7 @@ function issue(o: Order) {
   game?.issue(0, o)
 }
 function cancel() {
+  drawer = ''
   place = undefined
   buildingMenu = false
 }
@@ -320,6 +343,25 @@ function activate(a: string) {
     return
   }
   if (!game || !field || mode !== 'play') return
+  if (a === 'recruit' || a === 'workers') {
+    const prior = drawer
+    cancel()
+    drawer = prior === a ? '' : a
+    return
+  }
+  if (a === 'prev' || a === 'next') {
+    const n = game.workers.filter((w) => !w.side).length
+    worker = (worker + (a === 'next' ? 1 : -1) + n) % n
+    return
+  }
+  if (a.startsWith('hire:')) issue({ type: 'train', unit: k as Unit })
+  if (a.startsWith('work:')) {
+    const id = game.workers.filter((w) => !w.side)[worker].id
+    issue({ type: 'work', id, job: k === 'idle' ? 'idle' : +k })
+  }
+  if (a.startsWith('rank:'))
+    issue({ type: 'fire', ids: selection, rank: k === 'auto' || k === 'hold' ? k : (+k as 0 | 1 | 2) })
+  if (a === 'charge' || a === 'retreat') issue({ type: a, ids: selection })
   if (a === 'base') {
     field.center = { x: -66, z: 0 }
     cancel()
@@ -329,6 +371,7 @@ function activate(a: string) {
     cancel()
   }
   if (a === 'build') {
+    drawer = ''
     buildingMenu = !buildingMenu
     place = undefined
   }
@@ -350,7 +393,7 @@ window.onkeydown = (e) => {
   if (loading || mode === 'end') return
   if (e.code === 'Escape') {
     if (mode === 'play') {
-      if (buildingMenu) cancel()
+      if (buildingMenu || drawer) cancel()
       else activate('pause')
     } else if (mode !== 'menu') back()
     return
@@ -398,6 +441,14 @@ function bindCanvas(c: HTMLCanvasElement) {
     if (mode !== 'play') return
     const at = field!.pick(e.clientX, e.clientY)
     if (e.button === 2) {
+      if (drawer === 'workers') {
+        const id = game!.workers.filter((w) => !w.side)[worker].id
+        const site = game!.buildings.findIndex((o) => !o.side && o.hp && dist(o, at) < 7)
+        if (site >= 0)
+          issue({ type: 'work', id, site, job: game!.buildings[site].progress < 1 ? 'build' : 'repair' })
+        else issue({ type: 'work', id, job: 'idle', at })
+        return
+      }
       if (buildingMenu) {
         cancel()
         return
@@ -427,6 +478,15 @@ function bindCanvas(c: HTMLCanvasElement) {
     el('rect').style.display = 'none'
     const at = field!.pick(b.x, b.z)
     const click = dist(a, b) < 6
+    if (click) {
+      const idx = game!.workers.filter((w) => !w.side).findIndex((w) => dist(w, at) < 1.4)
+      if (idx !== -1) {
+        cancel()
+        drawer = 'workers'
+        worker = idx
+        return
+      }
+    }
     const picked = game!.troops.filter((t) => {
       const p = field!.project(t, 1)
       return (
@@ -494,7 +554,30 @@ function ui(b: Battle, f: Field) {
   selection = live.map((t) => t.id)
   const count = live.reduce((s, t) => s + Math.ceil(t.hp / 10), 0)
   const training = Math.ceil(b.training[0] * STEP)
-  const key = [buildingMenu, place, selection.join(','), count, live.map((t) => t.form), training].join('/')
+  const q = b.production[0]
+  el('queue').textContent = q.length
+    ? 'Набор · ' + training + ' с   ' + q.map((k) => units[k].name).join(' → ')
+    : ''
+  const crew = b.workers.filter((w) => !w.side)
+  const w = crew[worker]
+  const orderState = [
+    w.job,
+    w.arrived,
+    worker,
+    crew.length,
+    q.join(),
+    b.buildings.filter((o) => !o.side && o.progress === 1 && o.hp).length,
+  ]
+  const key = [
+    drawer,
+    buildingMenu,
+    place,
+    selection.join(','),
+    count,
+    live.map((t) => [t.form, t.manual]),
+    training,
+    ...orderState,
+  ].join('/')
   if (key !== commandKey) {
     commandKey = key
     const head = (a: string, d: string) =>
@@ -506,38 +589,142 @@ function ui(b: Battle, f: Field) {
       '',
       '36 пехотинцев за 100 еды, 35 золота, 20 железа и 15 угля',
     )
+    const close = button('cancel', X, '', 'close', 'Закрыть')
+    const d = el('drawer')
+    const action = (a: string, text: string, active = false) =>
+      '<button data-action="' + a + '" class="' + (active ? 'active' : '') + '">' + text + '</button>'
+    if (drawer === 'recruit') {
+      d.innerHTML =
+        close +
+        '<h3>Набор войск</h3>' +
+        menuUnits
+          .map((k) => {
+            const u = units[k],
+              cost = u.cost
+                .map((n, i) => (n ? n + ' ' + ['дер.', 'кам.', 'жел.', 'уг.', 'зол.', 'еды'][i] : ''))
+                .filter(Boolean)
+                .join(' · ')
+            return (
+              '<button data-action="hire:' +
+              k +
+              '" title="' +
+              u.role +
+              '"><b>' +
+              u.name +
+              ' × ' +
+              u.size +
+              '</b><small>' +
+              (ready(b, 0, k) ? cost : 'Нужно здание «' + names[u.site] + '»') +
+              '</small></button>'
+            )
+          })
+          .join('')
+    } else if (drawer === 'workers') {
+      const job =
+        typeof w.job === 'number'
+          ? resources[w.job]
+          : { idle: 'Свободен', build: 'Стройка', repair: 'Ремонт' }[w.job]
+      d.innerHTML =
+        close +
+        '<h3>Крестьяне</h3><div class="turn">' +
+        button('prev', ChevronLeft, '', '', 'Предыдущий') +
+        '<b>№ ' +
+        (worker + 1) +
+        ' / ' +
+        crew.length +
+        ' · ' +
+        (w.arrived ? job : 'В пути') +
+        '</b>' +
+        button('next', ChevronRight, '', '', 'Следующий') +
+        '</div><p>Добыча приносит +2 в секунду. ПКМ по зданию — стройка или ремонт, по земле — перейти.</p><div class="tasks">' +
+        resources
+          .map((r, i) => button('work:' + i, resourcesIcon[i], r, w.job === i ? 'active' : ''))
+          .join('') +
+        button('work:idle', Hand, 'Отдых') +
+        button('hire:worker', Plus, 'Нанять · 35 еды') +
+        '</div>'
+    } else if (buildingMenu && !place) {
+      d.innerHTML =
+        close +
+        '<h3>Строительство</h3>' +
+        buildKinds
+          .map((k, i) =>
+            button(
+              'place:' + i,
+              [Wheat, TreePine, Pickaxe, Castle, Tent, Factory, Wind, Warehouse][i],
+              names[k] + '<small>' + prices[k][0] + ' дерева · ' + prices[k][1] + ' камня</small>',
+              '',
+              descriptions[i],
+            ),
+          )
+          .join('')
+    } else d.replaceChildren()
+    const title =
+      live.length === 1
+        ? units[live[0].arm].name
+        : live.every((t) => t.arm === 'line')
+          ? 'Пехота'
+          : 'Войска'
+    const basic =
+      head(title + ' · ' + count, '<span id="condition"></span>') +
+      forms
+        .map((form, i) =>
+          button(
+            'form:' + i,
+            [Rows3, Columns3, SquareDashed][i],
+            formNames[i],
+            live.every((t) => t.form === form) ? 'active' : '',
+          ),
+        )
+        .join('') +
+      button('stop', Hand, 'Стоп') +
+      train
+    const fire =
+      action(
+        'rank:auto',
+        'Авто',
+        live.every((t) => !t.manual),
+      ) +
+      action(
+        'rank:hold',
+        'Ждать',
+        live.every((t) => t.manual),
+      ) +
+      ['I', 'II', 'III']
+        .map((r, i) => action('rank:' + i, 'Залп ' + r + ' <span id="rank' + i + '"></span>'))
+        .join('')
     el('commands').innerHTML = place
       ? head(names[place], 'ЛКМ — поставить, ПКМ — отменить') + button('cancel', X, 'Отмена')
-      : buildingMenu
-        ? buildKinds
-            .map((k, i) =>
-              button(
-                'place:' + i,
-                [Wheat, TreePine, Pickaxe, Castle][i],
-                names[k] + '<small>' + prices[k][0] + ' дер. · ' + prices[k][1] + ' кам.</small>',
-                '',
-                descriptions[i],
-              ),
-            )
-            .join('') +
-          train +
-          button('cancel', Undo2, 'Назад')
-        : live.length
-          ? head('Пехота · ' + count, 'ПКМ — марш и атака') +
-            forms
-              .map((form, i) =>
-                button(
-                  'form:' + i,
-                  [Rows3, Columns3, SquareDashed][i],
-                  formNames[i],
-                  live.every((t) => t.form === form) ? 'active' : '',
-                ),
-              )
-              .join('') +
-            button('stop', Hand, 'Стоп') +
-            train
-          : head('Поселение', 'ЛКМ или рамка — выбор войск') + button('select', Users, 'Все отряды') + train
+      : live.length
+        ? '<div><div class="formation">' +
+          basic +
+          '</div><div class="fire">' +
+          fire +
+          action('charge', 'Штыки') +
+          action('retreat', 'Отход') +
+          '</div></div>'
+        : head('Поселение', 'ЛКМ или рамка — выбор войск') + button('select', Users, 'Все отряды') + train
   }
+  if (live.length && !place) {
+    const min = (k: 'morale' | 'stamina') => Math.round(Math.min(...live.map((t) => t[k])))
+    el('condition').textContent = live.some((t) => t.panic)
+      ? 'Паника · отход'
+      : 'Дух ' + min('morale') + ' · Силы ' + min('stamina')
+    for (let rank = 0; rank < 3; rank++) {
+      let total = 0,
+        n = 0
+      for (const t of live)
+        if (units[t.arm].range)
+          for (const [i, m] of t.men.entries()) {
+            if (Math.floor(i / ranks(t)) === rank) {
+              total++
+              if (m.ready <= b.tick) n++
+            }
+          }
+      el('rank' + rank).textContent = n + '/' + total
+    }
+  }
+  f.workerId = drawer === 'workers' ? w.id : -1
   const labels = el('labels')
   for (const t of [...b.troops, ...b.buildings]) {
     if (!t.hp) continue
@@ -561,7 +748,7 @@ function ui(b: Battle, f: Field) {
     tag.style.transform =
       'translate(-50%,-50%) translate(' + Math.round(p.x) + 'px,' + Math.round(p.z) + 'px)'
     const text = squad
-      ? '⚑ ' + Math.ceil(t.hp / 10)
+      ? (t.panic ? '! ' : t.arm === 'line' ? '⚑ ' : units[t.arm].name + ' ') + Math.ceil(t.hp / 10)
       : t.progress < 1
         ? Math.floor(t.progress * 100) + '%'
         : names[t.kind] + ' · ' + t.hp

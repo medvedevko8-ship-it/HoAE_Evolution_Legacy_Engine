@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Kind,Unit } from './sim'
+import type { Kind, Unit } from './sim'
 
 export const colors = [0x2353ae, 0xb03026]
 const wood = 0x68422c,
@@ -36,23 +36,42 @@ class Parts {
     return mergeGeometries(this.geometries)
   }
 }
-export function soldier(side: number, pose: number, low = false,unit:Unit='line') {
+export function soldier(side: number, pose: number, low = false, unit: Unit = 'line') {
   const p = new Parts(),
-    blue=unit==='light'?0x365735:unit==='grenadier'?0x3e344c:unit==='worker'?0xbd9261:unit==='officer'?0x1e2736:colors[side]
- if(unit==='gun'){
-  for(const a of [-1,1]){
-   const rim = new T.TorusGeometry(.61,.092,5,16)
-   p.add(rim,wood,a*.72,.68,0,0,Math.PI/2)
-   for(let j=0;j<4;j++)p.box(wood,a*.72,.68,0,.085,1.21,.06,j*.785)
-   p.box(wood,a*.27,.49,-.57,.21,.23,2.1,-.38)
+    blue =
+      unit === 'light'
+        ? 0x365735
+        : unit === 'grenadier'
+          ? 0x3e344c
+          : unit === 'worker'
+            ? 0xbd9261
+            : unit === 'officer'
+              ? 0x1e2736
+              : colors[side]
+  if (unit === 'gun') {
+    for (const a of [-1, 1]) {
+      const rim = new T.TorusGeometry(0.61, 0.092, 5, 16)
+      p.add(rim, wood, a * 0.72, 0.68, 0, 0, Math.PI / 2)
+      for (let j = 0; j < 4; j++) p.box(wood, a * 0.72, 0.68, 0, 0.085, 1.21, 0.06, j * 0.785)
+      p.box(wood, a * 0.27, 0.49, -0.57, 0.21, 0.23, 2.1, -0.38)
+    }
+    p.add(new T.CylinderGeometry(0.21, 0.29, 2.3, 12), 0xa17737, 0, 1.04, 0.61, 1.46)
+    p.add(new T.CylinderGeometry(0.16, 0.16, 0.03, 10), black, 0, 1.17, 1.76, 1.46)
+    p.box(black, 0, 0.66, 0, 1.66, 0.14, 0.14)
+    return p.finish()
   }
-  p.add(new T.CylinderGeometry(.21,.29,2.3,12),0xa17737,0,1.04,.61,1.46)
-  p.add(new T.CylinderGeometry(.16,.16,.03,10),black,0,1.17,1.76,1.46)
-  p.box(black,0,.66,0,1.66,.14,.14)
-  return p.finish()
- }
+  if (low && ['line', 'light', 'grenadier'].includes(unit)) {
+    // Distant troops are only a few pixels high. Omit hidden end caps and accessories.
+    for (const a of [-1, 1])
+      p.add(new T.CylinderGeometry(0.104, 0.086, 0.81, 4, 1, true), white, a * 0.109, 0.405, 0)
+    p.add(new T.CylinderGeometry(0.32, 0.23, 0.69, 5, 1, true), blue, 0, 1.1, 0)
+    p.add(new T.OctahedronGeometry(0.2), 0xe5ac76, 0, 1.55, 0)
+    p.taper(black, 0, 1.82, 0, 0.165, 0.19, 0.3, 4)
+    p.add(new T.CylinderGeometry(0.028, 0.039, 1.64, 3, 1, true), wood, 0.292, 1.55, 0.18, -0.21)
+    return p.finish()
+  }
   for (const s of [-1, 1]) {
-    const a = pose>=2?0:s*pose*.41
+    const a = pose >= 2 ? 0 : s * pose * 0.41
     p.box(white, s * 0.104, 0.57, -a * 0.23, 0.17, 0.48, 0.19, a)
     p.box(black, s * 0.104, 0.21, -a * 0.52, 0.16, 0.37, 0.18, a * 0.65)
     if (!low) p.box(black, s * 0.104, 0.072, -a * 0.61 + 0.04, 0.17, 0.14, 0.27)
@@ -63,7 +82,16 @@ export function soldier(side: number, pose: number, low = false,unit:Unit='line'
   p.taper(black, 0, 1.8, 0, 0.16, 0.193, 0.31)
   p.box(black, 0, 1.65, 0.135, 0.32, 0.034, 0.18)
   for (const s of [-1, 1]) {
-    p.box(blue, s * 0.272, 1.19, 0.08, 0.134, 0.45, 0.17, pose===4?-1.7:pose===3?-.95:pose===2?-1.35:-.42)
+    p.box(
+      blue,
+      s * 0.272,
+      1.19,
+      0.08,
+      0.134,
+      0.45,
+      0.17,
+      pose === 4 ? -1.7 : pose === 3 ? -0.95 : pose === 2 ? -1.35 : -0.42,
+    )
     if (!low) {
       p.box(gold, s * 0.259, 1.39, 0, 0.15, 0.06, 0.24)
       p.box(white, s * 0.02, 1.167, 0.229, 0.065, 0.58, 0.027, 0, 0, s * 0.63)
@@ -77,38 +105,42 @@ export function soldier(side: number, pose: number, low = false,unit:Unit='line'
     p.box(white, 0, 1.415, -0.253, 0.42, 0.108, 0.13)
     p.box(0xc43924, 0, 1.41, 0.1, 0.325, 0.075, 0.165)
   }
-  if(unit==='worker'){
-   p.taper(wood,0,1.77,0,.32,.29,.07)
-   p.box(wood,.34,1,.22,.07,1.4,.07,.45)
-   p.box(black,.34,1.57,.51,.1,.18,.38)
-   return p.finish()
+  if (unit === 'worker') {
+    p.taper(wood, 0, 1.77, 0, 0.32, 0.29, 0.07)
+    p.box(wood, 0.34, 1, 0.22, 0.07, 1.4, 0.07, 0.45)
+    p.box(black, 0.34, 1.57, 0.51, 0.1, 0.18, 0.38)
+    return p.finish()
   }
-  if(unit==='grenadier')p.taper(black,0,2.03,0,.21,.17,.37)
-  if(unit==='banner'){
-   p.taper(wood,.36,1.95,0,.04,.04,3.8)
-   p.box(colors[side],1.22,3.24,0,1.72,1.08,.04)
-   p.box(gold,1.22,3.24,.03,.44,.44,.04,0,0,.78)
-   return p.finish()
+  if (unit === 'grenadier') p.taper(black, 0, 2.03, 0, 0.21, 0.17, 0.37)
+  if (unit === 'banner') {
+    p.taper(wood, 0.36, 1.95, 0, 0.04, 0.04, 3.8)
+    p.box(colors[side], 1.22, 3.24, 0, 1.72, 1.08, 0.04)
+    p.box(gold, 1.22, 3.24, 0.03, 0.44, 0.44, 0.04, 0, 0, 0.78)
+    return p.finish()
   }
-  if(unit==='officer'||unit==='horse'){
-   p.ball(black,0,1.88,0,.38,.2,.13)
-   p.box(gold,0,1.96,.14,.42,.055,.05)
-   p.box(0xdcdad3,.32,1.63,.37,.045,1.28,.045,pose===4?1.26:.36)
-   if(unit==='officer')return p.finish()
-   const rider=p.finish().translate(0,.76,0)
-   p.geometries=[]
-   p.ball(wood,0,1.22,0,.48,.56,1.13,1)
-   p.ball(wood,0,1.73,.78,.28,.7,.41,1)
-   p.box(wood,0,2.04,1.14,.42,.4,.72,.44)
-   for(const a of [-1,1])for(const z of [-1,1]){
-    p.box(wood,a*.24,.62,z*.68,.18,1.16,.22,pose<2?a*z*pose*.3:0)
-    p.taper(black,a*.24,.14,z*.68,.11,.115,.24)
-   }
-   p.box(black,0,1,-1.03,.15,1,.17,.3)
-   return mergeGeometries([rider,p.finish()])
+  if (unit === 'officer' || unit === 'horse') {
+    p.ball(black, 0, 1.88, 0, 0.38, 0.2, 0.13)
+    p.box(gold, 0, 1.96, 0.14, 0.42, 0.055, 0.05)
+    p.box(0xdcdad3, 0.32, 1.63, 0.37, 0.045, 1.28, 0.045, pose === 4 ? 1.26 : 0.36)
+    if (unit === 'officer') return p.finish()
+    const rider = p.finish().translate(0, 0.76, 0)
+    p.geometries = []
+    p.ball(wood, 0, 1.22, 0, 0.48, 0.56, 1.13, 1)
+    p.ball(wood, 0, 1.73, 0.78, 0.28, 0.7, 0.41, 1)
+    p.box(wood, 0, 2.04, 1.14, 0.42, 0.4, 0.72, 0.44)
+    for (const a of [-1, 1])
+      for (const z of [-1, 1]) {
+        p.box(wood, a * 0.24, 0.62, z * 0.68, 0.18, 1.16, 0.22, pose < 2 ? a * z * pose * 0.3 : 0)
+        p.taper(black, a * 0.24, 0.14, z * 0.68, 0.11, 0.115, 0.24)
+      }
+    p.box(black, 0, 1, -1.03, 0.15, 1, 0.17, 0.3)
+    return mergeGeometries([rider, p.finish()])
   }
-  if(pose===3){p.box(wood,.27,1.31,.43,.09,1.8,.08,.23);return p.finish()}
-  const fire = pose === 2||pose===4
+  if (pose === 3) {
+    p.box(wood, 0.27, 1.31, 0.43, 0.09, 1.8, 0.08, 0.23)
+    return p.finish()
+  }
+  const fire = pose === 2 || pose === 4
   p.box(wood, 0.313, fire ? 1.32 : 1.32, 0.24, 0.082, 0.85, 0.084, fire ? Math.PI / 2 : -0.23)
   p.box(black, 0.313, fire ? 1.32 : 1.97, fire ? 0.88 : 0.09, 0.05, 0.79, 0.05, fire ? Math.PI / 2 : -0.23)
   if (!low)
@@ -238,28 +270,28 @@ export function house(kind: Kind, side: number) {
     }
     for (let i = 0; i < 4; i++) p.taper(0xe8b244, 3 + (i % 2), 1, 3 + Math.floor(i / 2), 0.59, 0.23, 2)
   }
-  if(kind==='stable'||kind==='store'){
-    for(const a of [-1,1]){
-     p.box(wood,a*1.52,1.42,2.74,2.93,2.73,.16)
-     for(const j of [-1,1])p.box(0xab8151,a*1.52,1.42,2.87,.15,3.84,.12,0,0,j*.82)
-     if(kind==='stable')p.taper(0xc39538,a*3.1,.64,3.9,.8,.67,1.28)
-     else p.box(0x875733,a*2,1,3.96,1.46,1.9,1.5)
+  if (kind === 'stable' || kind === 'store') {
+    for (const a of [-1, 1]) {
+      p.box(wood, a * 1.52, 1.42, 2.74, 2.93, 2.73, 0.16)
+      for (const j of [-1, 1]) p.box(0xab8151, a * 1.52, 1.42, 2.87, 0.15, 3.84, 0.12, 0, 0, j * 0.82)
+      if (kind === 'stable') p.taper(0xc39538, a * 3.1, 0.64, 3.9, 0.8, 0.67, 1.28)
+      else p.box(0x875733, a * 2, 1, 3.96, 1.46, 1.9, 1.5)
     }
   }
-  if(kind==='foundry'){
-   for(const a of [-1,1])p.taper(0x884735,a*2.35,3.6,-1,.78,.52,8)
-   p.box(0x362925,0,1.4,2.9,3.6,2.9,.37)
-   p.box(0xf47931,0,1.22,3.1,2.2,1.55,.14)
+  if (kind === 'foundry') {
+    for (const a of [-1, 1]) p.taper(0x884735, a * 2.35, 3.6, -1, 0.78, 0.52, 8)
+    p.box(0x362925, 0, 1.4, 2.9, 3.6, 2.9, 0.37)
+    p.box(0xf47931, 0, 1.22, 3.1, 2.2, 1.55, 0.14)
   }
-  if(kind==='windmill'){
-   p.taper(white,0,3.7,0,2.6,1.45,7.8,12)
-   p.taper(roof,0,8.35,0,2.1,0,2)
-   p.box(wood,0,6.1,1.6,.24,.24,3.8)
-   for(let j=0;j<4;j++){
-    const a=j*Math.PI/2+.59
-    p.box(wood,0,6.1,3.54,.12,8.6,.12,0,0,a)
-    p.box(white,-Math.sin(a)*2.78,6.1+Math.cos(a)*2.78,3.55,.78,2.98,.09,0,0,a)
-   }
+  if (kind === 'windmill') {
+    p.taper(white, 0, 3.7, 0, 2.6, 1.45, 7.8, 12)
+    p.taper(roof, 0, 8.35, 0, 2.1, 0, 2)
+    p.box(wood, 0, 6.1, 1.6, 0.24, 0.24, 3.8)
+    for (let j = 0; j < 4; j++) {
+      const a = (j * Math.PI) / 2 + 0.59
+      p.box(wood, 0, 6.1, 3.54, 0.12, 8.6, 0.12, 0, 0, a)
+      p.box(white, -Math.sin(a) * 2.78, 6.1 + Math.cos(a) * 2.78, 3.55, 0.78, 2.98, 0.09, 0, 0, a)
+    }
   }
   if (kind === 'mine')
     for (let i = 0; i < 7; i++) p.ball(0x666569, (i % 3) - 4, 0.5, 2 + Math.floor(i / 3), 1, 1.2, 1)

@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build --base=./",
-    "test": "node --import tsx tests/sim.test.ts",
+    "test": "node --import tsx tests/sim.test.ts && node --import tsx tests/v02.test.ts",
     "preview": "vite preview",
     "offline": "node scripts/offline.mjs"
   },
